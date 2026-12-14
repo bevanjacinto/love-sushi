@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Sushi for Nikki</title>
+<meta name="claude:search" content="A fast mobile sushi conveyor belt game: Nikki shows the sushi she is craving in a thought bubble, and you tap the matching plate as it rides past before her patience runs out. Right picks fill her happiness meter, wrong ones make her frown, and the belt speeds up. Cute Japanese restaurant cartoon style, like a sushi bar reaction game.">
+<style>
+:root{--bg:#fff4ea;--ink:#2a1d1a;--accent:#e8553e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+canvas{position:fixed;inset:0;width:100vw;height:100dvh;display:block;touch-action:none}
+.ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:max(24px,env(safe-area-inset-top)) 22px max(24px,env(safe-area-inset-bottom));text-align:center;background:rgba(255,244,234,.94);backdrop-filter:blur(4px);z-index:2;overflow-y:auto}
+.ov.hide{display:none}
+.ov h1{margin:0;font-size:clamp(32px,9vw,46px);line-height:1.08;color:var(--accent)}
+.ov p{margin:0;max-width:340px;line-height:1.5;font-size:16px}
+.ov ul{margin:0;padding:0;list-style:none;text-align:left;line-height:1.8;font-size:15px;max-width:320px}
+.big{font:800 19px system-ui,sans-serif;padding:15px 34px;border-radius:999px;border:0;background:var(--accent);color:#fff;box-shadow:0 5px 0 #a8341f;cursor:pointer}
+.big:active{transform:translateY(3px);box-shadow:0 2px 0 #a8341f}
+.emo{font-size:58px;line-height:1}
+.stats{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.stats div{background:#fff;border-radius:16px;padding:10px 14px;min-width:92px;box-shadow:0 4px 14px #0001;font-size:12px}
+.stats b{display:block;font-size:24px;color:var(--accent)}
+</style>
+<canvas id="c"></canvas>
+<div class="ov" id="startOv">
+<div class="emo">🍣🍱😋</div>
+<h1>Sushi for Nikki</h1>
+<p>Nikki is hungry and the sushi belt is rolling. Help Bevan grab exactly what she's craving, fast!</p>
+<ul>
+<li>💭 Check her thought bubble for what she wants</li>
+<li>👆 <b>Tap</b> the matching plate on the belt</li>
+<li>⏱️ Be quick before her patience runs out</li>
+<li>😍 Fill her happiness to 100% to win</li>
+</ul>
+<button class="big" id="startBtn">Itadakimasu! 🥢</button>
+</div>
+<div class="ov hide" id="endOv">
+<div class="emo" id="endEmo"></div>
+<h1 id="endTitle"></h1>
+<p id="endText"></p>
+<div class="stats" id="stats"></div>
+<button class="big" id="againBtn">Play again</button>
+</div>
+<script>
+const SUSHI=[
+ {k:'salmon',n:'Salmon Nigiri'},{k:'tuna',n:'Tuna Nigiri'},{k:'ebi',n:'Ebi (Shrimp)'},{k:'tamago',n:'Tamago'},
+ {k:'cali',n:'California Roll'},{k:'cucumber',n:'Cucumber Maki'},{k:'roe',n:'Salmon Roe'},{k:'lolli',n:'Chicken Lollipop'}];
+const PLATE=['#4f8fe8','#e8553e','#ffb020','#2fb37a','#8a5cf6','#f06aa8'];
+const cv=document.getElementById('c'),cx=cv.getContext('2d'),$=id=>document.getElementById(id);
+let sc=1,W=360,H=640,dpr=1,BY=360,BY2=470;
+function resize(){dpr=Math.min(2,devicePixelRatio||1);const w=innerWidth,h=innerHeight;cv.width=w*dpr;cv.height=h*dpr;sc=Math.min(w/360,h/640);W=w/sc;H=h/sc;BY=Math.max(300,H*.56);BY2=BY+108}
+addEventListener('resize',resize);resize();
+let state='start',t=0,happy=25,plates=[],order=null,mood='happy',moodT=0,pops=[],flying=[],served=0,wrong=0,missed=0,streak=0,best=0,spawnT=0,spawnT2=0,speed=58;
+function reset(){t=0;happy=25;plates=[];flying=[];pops=[];served=0;wrong=0;missed=0;streak=0;best=0;mood='happy';moodT=0;speed=58;
+ for(let x=-40;x<W+40;x+=86)plates.push(mkPlate(x,0));for(let x=W+40;x>-40;x-=86)plates.push(mkPlate(x,1));newOrder()}
+function lvl(){return Math.min(1,served/14)}
+function newOrder(){const pool=lvl()>.25?SUSHI:SUSHI.slice(0,6);let s;do{s=pool[Math.random()*pool.length|0]}while(order&&s===order.s);order={s,time:0,max:7.5-lvl()*3.2};}
+function mkPlate(x,row){const pool=SUSHI;let s=pool[Math.random()*pool.length|0];if(order&&Math.random()<.1)s=order.s;return{x,row,s,c:PLATE[Math.random()*PLATE.length|0],gone:false}}
+let AC;function tone(f,d=.1,type='sine',v=.1,f2){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.state==='suspended'&&AC.resume();const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,AC.currentTime);f2&&o.frequency.exponentialRampToValueAtTime(f2,AC.currentTime+d);g.gain.setValueAtTime(v,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+const buzz=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
+$('startBtn').onclick=start;$('againBtn').onclick=start;
+function start(){reset();state='play';$('startOv').classList.add('hide');$('endOv').classList.add('hide');tone(660,.1);setTimeout(()=>tone(880,.15),110)}
+function end(win){state='end';$('endEmo').textContent=win?'😍🍣💕':'😤🍽️';$('endTitle').textContent=win?'Nikki is SO happy!':'Nikki got hangry…';
+ $('endText').textContent=win?'Bevan nailed every craving. Full tummy, happy Nikki, best date ever. 🥢💕':'Too many wrong plates and too much waiting. Bevan owes her a whole sushi platter now 😅';
+ $('stats').innerHTML=`<div><b>${served}</b>served right</div><div><b>${best}</b>best streak</div><div><b>${wrong+missed}</b>oopsies</div>`;$('endOv').classList.remove('hide');
+ if(win)[523,659,784,1046].forEach((f,i)=>setTimeout(()=>tone(f,.2,'triangle',.1),i*140));else[392,330,262].forEach((f,i)=>setTimeout(()=>tone(f,.3,'sawtooth',.06),i*220))}
+function setHappy(d){happy=Math.max(0,Math.min(100,happy+d));if(happy>=100)setTimeout(()=>end(true),700),state='won';else if(happy<=0)setTimeout(()=>end(false),700),state='lost'}
+
+cv.addEventListener('pointerdown',e=>{e.preventDefault();if(state!=='play')return;const x=e.clientX/sc,y=e.clientY/sc;
+ let hit=null,bd=1e9;for(const p of plates){if(p.gone)continue;const py=p.row?BY2:BY,d=Math.hypot(p.x-x,py-y);if(d<44&&d<bd){bd=d;hit=p}}
+ if(!hit)return;hit.gone=true;const py=hit.row?BY2:BY;flying.push({s:hit.s,c:hit.c,x:hit.x,y:py,t:0,ok:hit.s===order.s});
+ if(hit.s===order.s){served++;streak++;best=Math.max(best,streak);const bonus=streak>=3?2:0;setHappy(4+bonus);mood='love';moodT=1.2;tone(880,.08);setTimeout(()=>tone(1175,.12),80);buzz(15);
+  pops.push({x:hit.x,y:py-50,txt:streak>=3?`Perfect! ×${streak} 🔥`:['Yesss! 😋','Nom nom! 🍣','My fave! 💕','Good boy Bevan 😌'][Math.random()*4|0],c:'#2fb37a',t:0});newOrder()}
+ else{wrong++;streak=0;setHappy(-9);mood='mad';moodT=1.3;tone(180,.25,'square',.07,110);buzz([60,40,60]);pops.push({x:hit.x,y:py-50,txt:`Ew, I wanted ${order.s.n}! 😤`,c:'#e8553e',t:0})}});
+
+function update(dt){t+=dt;moodT=Math.max(0,moodT-dt);if(moodT<=0)mood=happy>70?'happy':happy>35?'meh':'sad';
+ pops.forEach(p=>p.t+=dt);pops=pops.filter(p=>p.t<1.4);flying.forEach(f=>f.t+=dt);flying=flying.filter(f=>f.t<.6);
+ if(state!=='play')return;speed=58+lvl()*55;
+ for(const p of plates)p.x+=(p.row?-1:1)*speed*dt*(p.row?.85:1);
+ plates=plates.filter(p=>p.row?p.x>-50:p.x<W+50);
+ const minX=Math.min(...plates.filter(p=>!p.row).map(p=>p.x),999);if(minX>40)plates.push(mkPlate(minX-86,0));
+ const maxX=Math.max(...plates.filter(p=>p.row).map(p=>p.x),-999);if(maxX<W-40)plates.push(mkPlate(maxX+86,1));
+ // guarantee the wanted sushi is visible somewhere upstream
+ if(!plates.some(p=>!p.gone&&p.s===order.s)){const p=plates.find(p=>!p.gone&&!p.row&&p.x<-8)||plates.find(p=>!p.gone&&p.row&&p.x>W+8);if(p)p.s=order.s}
+ order.time+=dt;if(order.time>=order.max){missed++;streak=0;setHappy(-10);mood='mad';moodT=1.3;tone(220,.3,'sawtooth',.05,150);buzz(80);pops.push({x:W/2,y:200,txt:'Too slooow, I\'m starving! 😩',c:'#e8553e',t:0});newOrder()}}
+
+/* ---------- drawing ---------- */
+function rr(x,y,w,h,r){cx.beginPath();cx.roundRect?cx.roundRect(x,y,w,h,r):cx.rect(x,y,w,h)}
+function el(x,y,rx,ry,c){cx.fillStyle=c;cx.beginPath();cx.ellipse(x,y,rx,ry,0,0,7);cx.fill()}
+function drawSushi(k,x,y,s=1){cx.save();cx.translate(x,y);cx.scale(s,s);
+ const rice=()=>{el(0,4,20,10,'#fffaf0');cx.fillStyle='#e9e1cf';for(let i=0;i<5;i++){cx.beginPath();cx.ellipse(-12+i*6,6,2.4,1.3,.5,0,7);cx.fill()}};
+ if(k==='salmon'){rice();el(0,-2,22,9,'#ff8a5c');cx.strokeStyle='#ffe2d2';cx.lineWidth=2;for(let i=-2;i<=2;i++){cx.beginPath();cx.moveTo(i*7-4,-8);cx.lineTo(i*7+4,4);cx.stroke()}}
+ else if(k==='tuna'){rice();el(0,-2,22,9,'#d6264a');el(-6,-5,8,2.5,'#ff5c7a')}
+ else if(k==='ebi'){rice();el(0,-2,21,8,'#fff2e8');cx.fillStyle='#ff7a3d';for(let i=-2;i<=2;i++){cx.fillRect(i*7-2,-9,4,13)}cx.fillStyle='#e8442a';cx.beginPath();cx.moveTo(20,-4);cx.lineTo(30,-12);cx.lineTo(28,2);cx.fill()}
+ else if(k==='tamago'){rice();cx.fillStyle='#ffd23f';rr(-20,-12,40,14,4);cx.fill();cx.fillStyle='#ffe680';cx.fillRect(-20,-12,40,3);cx.fillStyle='#1d2b1f';cx.fillRect(-5,-13,10,22)}
+ else if(k==='cali'){for(const ox of[-12,12]){el(ox,0,13,13,'#fffaf0');cx.fillStyle='#ff8a3d';for(let i=0;i<10;i++){const a=i/10*6.28;cx.beginPath();cx.arc(ox+Math.cos(a)*10,Math.sin(a)*10,1.4,0,7);cx.fill()}el(ox,0,6,6,'#1d2b1f');el(ox,0,4.5,4.5,'#ff6b6b');el(ox+2,1,2,2,'#7fd17a')}}
+ else if(k==='cucumber'){for(const ox of[-12,12]){el(ox,0,13,13,'#1d2b1f');el(ox,0,10.5,10.5,'#fffaf0');el(ox,0,4.5,4.5,'#5fcf6a');el(ox,0,2,2,'#c9f5b4')}}
+ else if(k==='roe'){cx.fillStyle='#1d2b1f';rr(-18,-6,36,18,8);cx.fill();cx.fillStyle='#ff6a1f';for(let i=0;i<9;i++){cx.beginPath();cx.arc(-12+(i%5)*6+(i>4?3:0),-6+(i>4?-4:0),3.6,0,7);cx.fill()}cx.fillStyle='#ffd2b0';for(let i=0;i<5;i++){cx.beginPath();cx.arc(-13+i*6,-7,1,0,7);cx.fill()}el(14,-6,5,2,'#5fcf6a')}
+ else if(k==='lolli'){cx.fillStyle='#fff';cx.fillRect(4,-2,16,5);el(20,0,4,4,'#fff');el(-6,0,15,12,'#c9762c');el(-9,-4,7,4,'#e8a35a');cx.fillStyle='#e8553e';cx.beginPath();cx.arc(-4,4,2,0,7);cx.arc(-12,1,1.6,0,7);cx.fill()}
+ cx.restore()}
+function drawPlate(p){const y=p.row?BY2:BY;if(p.gone)return;cx.fillStyle='rgba(0,0,0,.12)';cx.beginPath();cx.ellipse(p.x,y+16,36,12,0,0,7);cx.fill();
+ el(p.x,y+8,36,16,'#fff');cx.strokeStyle=p.c;cx.lineWidth=4;cx.beginPath();cx.ellipse(p.x,y+8,33,14,0,0,7);cx.stroke();el(p.x,y+9,24,9,'#f4f0ea');
+ drawSushi(p.s.k,p.x,y);
+ const want=order&&p.s===order.s&&state==='play';
+ cx.font='700 9px system-ui';cx.textAlign='center';cx.fillStyle='#fff';cx.fillText(p.s.n,p.x,y+40);cx.textAlign='left'}
+function drawBelt(y,dir){cx.fillStyle='#3b3138';rr(-10,y-34,W+20,78,10);cx.fill();cx.fillStyle='#4d424a';rr(-10,y-28,W+20,66,8);cx.fill();
+ const o=((t*speed*(dir?-.85:1))%28+28)%28;cx.strokeStyle='#5c5058';cx.lineWidth=2;for(let x=-28+o;x<W+28;x+=28){cx.beginPath();cx.moveTo(x,y-28);cx.lineTo(x,y+38);cx.stroke()}
+ cx.fillStyle='#c9a27a';cx.fillRect(-10,y-36,W+20,5);cx.fillRect(-10,y+42,W+20,5);
+ cx.fillStyle='#ffffff88';cx.font='800 14px system-ui';cx.textAlign='center';cx.fillText(dir?'◀':'▶',dir?14:W-14,y+6);cx.textAlign='left'}
+function head(x,y,r,kind,m){cx.save();cx.translate(x,y);cx.scale(r/24,r/24);const hair=kind==='n'?'#1a1014':'#24160e',skin=kind==='n'?'#c98e62':'#b5794f';cx.fillStyle=hair;
+ if(kind==='n'){for(let k=0;k<14;k++){const a=k/14*6.283;cx.beginPath();cx.arc(Math.cos(a)*26,Math.sin(a)*24-1,13,0,7);cx.fill()}}else{cx.beginPath();cx.arc(0,-30,9,0,7);cx.fill();for(let k=0;k<10;k++){const a=k/10*6.283;cx.beginPath();cx.arc(Math.cos(a)*16,Math.sin(a)*14-6,9,0,7);cx.fill()}}
+ cx.fillStyle=skin;cx.beginPath();cx.arc(0,4,21,0,7);cx.fill();cx.fillStyle=hair;
+ if(kind==='n'){for(let k=0;k<7;k++){cx.beginPath();cx.arc(-18+k*6,-15+Math.sin(k)*2.5,8,0,7);cx.fill()}}else{cx.beginPath();cx.arc(-8,-14,8,0,7);cx.arc(4,-16,8,0,7);cx.arc(14,-10,6,0,7);cx.fill();cx.fillStyle='#3a2416aa';cx.beginPath();cx.arc(0,9,15,.2,Math.PI-.2);cx.fill()}
+ cx.strokeStyle='#1a1014';cx.lineWidth=2.6;cx.lineCap='round';cx.fillStyle='#1a1014';
+ const hrt=(a,b)=>{cx.fillStyle='#ff3b6b';cx.beginPath();cx.moveTo(a,b+5);cx.bezierCurveTo(a-7,b-1,a-3,b-6,a,b-2);cx.bezierCurveTo(a+3,b-6,a+7,b-1,a,b+5);cx.fill()};
+ if(m==='love'){hrt(-8,3);hrt(8,3);cx.fillStyle='#7a1f2b';cx.beginPath();cx.arc(0,12,7,0,Math.PI);cx.fill()}
+ else if(m==='mad'){cx.beginPath();cx.moveTo(-13,-3);cx.lineTo(-4,1);cx.moveTo(13,-3);cx.lineTo(4,1);cx.stroke();cx.beginPath();cx.arc(-7,4,2.5,0,7);cx.arc(7,4,2.5,0,7);cx.fill();cx.beginPath();cx.arc(0,18,6,Math.PI+.3,-.3);cx.stroke()}
+ else if(m==='sad'){cx.beginPath();cx.arc(-7,4,2.5,0,7);cx.arc(7,4,2.5,0,7);cx.fill();cx.beginPath();cx.arc(0,17,5,Math.PI+.4,-.4);cx.stroke();el(-11,10,2,3.5,'#8fd6ff')}
+ else if(m==='meh'){cx.beginPath();cx.arc(-7,3,2.5,0,7);cx.arc(7,3,2.5,0,7);cx.fill();cx.beginPath();cx.moveTo(-5,13);cx.lineTo(5,13);cx.stroke()}
+ else{cx.beginPath();cx.arc(-7,3,2.6,0,7);cx.arc(7,3,2.6,0,7);cx.fill();cx.beginPath();cx.arc(0,10,6,.3,Math.PI-.3);cx.stroke()}
+ cx.fillStyle='#ff8fa8aa';cx.beginPath();cx.arc(-13,10,3.5,0,7);cx.arc(13,10,3.5,0,7);cx.fill();cx.restore()}
+function draw(){cx.setTransform(dpr*sc,0,0,dpr*sc,0,0);
+ // restaurant wall
+ cx.fillStyle='#fff4ea';cx.fillRect(0,0,W,H);cx.fillStyle='#f3dcc6';for(let x=0;x<W;x+=40)cx.fillRect(x,0,2,BY-40);
+ cx.fillStyle='#e8553e';for(let i=0;i<Math.ceil(W/70)+1;i++){const x=20+i*70,sw=Math.sin(t*2+i)*2;cx.save();cx.translate(x,74);cx.rotate(sw*.02);el(0,14,12,16,'#e8553e');cx.fillStyle='#2a1d1a';cx.fillRect(-12,-2,24,3);cx.fillRect(-12,30,24,3);cx.restore()}
+ cx.fillStyle='#2a1d1a';cx.fillRect(0,56,W,2);
+ // HUD happiness
+ const mw=W-24;cx.fillStyle='#fff';rr(12,12,mw,28,14);cx.fill();const g=cx.createLinearGradient(12,0,12+mw,0);g.addColorStop(0,'#ffb3c7');g.addColorStop(1,'#e8553e');cx.fillStyle=g;rr(12,12,Math.max(28,mw*happy/100),28,14);cx.fill();
+ cx.font='800 12px system-ui';cx.fillStyle='#2a1d1a';cx.textBaseline='middle';cx.fillText(`😍 NIKKI'S HAPPINESS ${Math.round(happy)}%`,24,27);cx.textAlign='right';cx.fillText(streak>=2?`🔥×${streak}`:`🍣 ${served}`,W-24,27);cx.textAlign='left';cx.textBaseline='alphabetic';
+ // counter + nikki
+ const ny=Math.min(BY-118,190),nx=W*.3;cx.fillStyle='#c9a27a';rr(-10,BY-60,W+20,22,4);cx.fill();
+ cx.fillStyle='#111';rr(nx-26,ny+22,52,60,16);cx.fill();head(nx,ny,32,'n',mood);cx.font='800 10px system-ui';cx.textAlign='center';cx.fillStyle='#2a1d1a';cx.fillText('NIKKI',nx,BY-66);
+ // thought bubble
+ if(order){const bx=Math.min(W-70,nx+130),by=ny-6,r=48;el(nx+40,ny-34,5,5,'#fff');el(nx+54,ny-44,8,8,'#fff');
+  cx.fillStyle='#fff';cx.beginPath();cx.arc(bx,by,r,0,7);cx.fill();cx.strokeStyle='#f0d9c6';cx.lineWidth=2;cx.stroke();
+  const k=1-order.time/order.max;cx.strokeStyle=k>.5?'#2fb37a':k>.25?'#ffb020':'#e8553e';cx.lineWidth=6;cx.lineCap='round';cx.beginPath();cx.arc(bx,by,r-4,-Math.PI/2,-Math.PI/2+k*6.283);cx.stroke();
+  drawSushi(order.s.k,bx,by-6,1.25);cx.font='800 11px system-ui';cx.fillStyle='#2a1d1a';cx.textAlign='center';cx.fillText(order.s.n,bx,by+26);cx.font='700 9px system-ui';cx.fillStyle='#8a7062';cx.fillText('I want…',bx,by-30);cx.textAlign='left'}
+ // belts
+ drawBelt(BY,0);drawBelt(BY2,1);plates.forEach(drawPlate);
+ // bevan
+ const by2=Math.min(H-40,BY2+110);head(46,by2,22,'b',mood==='love'?'happy':mood==='mad'?'sad':'happy');cx.font='800 10px system-ui';cx.fillStyle='#2a1d1a';cx.textAlign='center';cx.fillText('BEVAN',46,by2+34);cx.textAlign='left';
+ cx.font='700 13px system-ui';cx.fillStyle='#8a7062';cx.textAlign='center';if(state==='play'&&t<5)cx.fillText('👆 tap the matching plate!',W/2+20,by2+4);cx.textAlign='left';
+ // chopsticks hint
+ cx.strokeStyle='#8a5a2b';cx.lineWidth=3;cx.beginPath();cx.moveTo(70,by2-10);cx.lineTo(104,by2-34);cx.moveTo(72,by2-4);cx.lineTo(108,by2-26);cx.stroke();
+ // flying plates
+ flying.forEach(f=>{const k=f.t/.6,e=1-Math.pow(1-k,2),tx=f.ok?nx:W+40,ty=f.ok?ny+30:f.y-60,x=f.x+(tx-f.x)*e,y=f.y+(ty-f.y)*e-Math.sin(k*Math.PI)*60;cx.globalAlpha=1-k*.6;el(x,y+8,30*(1-k*.4),13*(1-k*.4),'#fff');drawSushi(f.s.k,x,y,1-k*.4);cx.globalAlpha=1});
+ pops.forEach(p=>{const a=Math.min(1,(1.4-p.t)*3);cx.globalAlpha=a;cx.font='800 14px system-ui';const w=cx.measureText(p.txt).width+22,x=Math.max(8,Math.min(W-w-8,p.x-w/2)),y=p.y-p.t*24;cx.fillStyle='#fff';rr(x,y-16,w,28,14);cx.fill();cx.strokeStyle=p.c;cx.lineWidth=2.5;rr(x,y-16,w,28,14);cx.stroke();cx.fillStyle=p.c;cx.fillText(p.txt,x+11,y+3);cx.globalAlpha=1})}
+let last=performance.now();function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(frame)}
+document.addEventListener('visibilitychange',()=>{last=performance.now()});
+reset();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
